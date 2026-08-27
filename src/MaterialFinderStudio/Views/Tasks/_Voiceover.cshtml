@@ -1,0 +1,85 @@
+@model MaterialFinderStudio.ViewModels.Tasks.TaskDetailsVm
+
+<div class="card mt-4" id="card-voiceover">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Voiceover</span>
+        <span class="badge bg-secondary">@Model.VoiceoverSegments.Count segments</span>
+    </div>
+    <div class="card-body">
+        @if (Model.VoiceoverSegments.Count == 0)
+        {
+            <p class="mb-0 text-muted">No voiceover segments yet. Generate a script, then click "Generate Voiceover".</p>
+        }
+        else
+        {
+            <p class="text-muted small mb-3">
+                Total duration of synthesized audio:
+                <strong>@TimeSpan.FromSeconds(Model.VoiceoverTotalDurationSeconds).ToString(@"hh\:mm\:ss")</strong>
+                (@Model.VoiceoverTotalDurationSeconds.ToString("F2") s)
+            </p>
+            <div class="list-group list-group-flush">
+                @foreach (var segment in Model.VoiceoverSegments)
+                {
+                    <div class="list-group-item px-0">
+                        <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
+                            <div class="flex-grow-1" style="min-width: 18rem;">
+                                <div class="small text-muted mb-1">
+                                    #@segment.OrderIndex
+                                    @if (segment.SceneNumber > 0)
+                                    {
+                                        <span>• scene @segment.SceneNumber</span>
+                                    }
+                                    @if (segment.DurationSeconds.HasValue)
+                                    {
+                                        <span>• @segment.DurationSeconds.Value.ToString("F2") s</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(segment.TtsProviderName))
+                                    {
+                                        <span>• @segment.TtsProviderName</span>
+
+                                        if (!string.IsNullOrWhiteSpace(segment.ModelName))
+                                        {
+                                            <span title="@segment.VoiceName">/@segment.ModelName</span>
+                                        }
+                                    }
+                                </div>
+                                <div>@segment.TextPreview</div>
+                                @if (segment.Status == "Failed" && !string.IsNullOrWhiteSpace(segment.ErrorMessage))
+                                {
+                                    <div class="text-danger small mt-1">@segment.ErrorMessage</div>
+                                }
+                            </div>
+                            <div class="d-flex flex-column align-items-end gap-1">
+                                @switch (segment.Status)
+                                {
+                                    case "Synthesized":
+                                        <span class="badge bg-success">Synthesized</span>
+                                        break;
+                                    case "Failed":
+                                        <span class="badge bg-danger">Failed</span>
+                                        break;
+                                    default:
+                                        <span class="badge bg-secondary">Pending</span>
+                                        break;
+                                }
+                                @if (segment.Status == "Synthesized" && !string.IsNullOrWhiteSpace(segment.AudioFileName))
+                                {
+                                    <audio controls preload="none" style="height: 2rem; max-width: 20rem;"
+                                           src="@Url.Action("Audio", "Voiceover", new { id = Model.Id, fileName = segment.AudioFileName })"></audio>
+                                }
+                                <form asp-controller="Voiceover" asp-action="RegenerateSegment"
+                                      asp-route-id="@Model.Id" asp-route-segmentId="@segment.Id" method="post">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm btn-outline-primary"
+                                            onclick="return confirm('Reset this segment to Pending and re-synthesize only it?');">
+                                        Regenerate
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>

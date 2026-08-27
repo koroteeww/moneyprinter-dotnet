@@ -1,0 +1,479 @@
+@model MaterialFinderStudio.ViewModels.Tasks.TaskDetailsVm
+
+@{
+    ViewData["Title"] = "Task Details";
+}
+
+@if (TempData["CleanupRemoved"] is int cleanupRemoved)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        Cleanup removed @cleanupRemoved orphan material asset@(cleanupRemoved == 1 ? "" : "s") (rows without a downloaded file).
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+@if (TempData["BackfilledHashes"] is int backfilledHashes && TempData["RemovedBrokenAssets"] is int removedBrokenAssets)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        Backfill computed @backfilledHashes content hash@(backfilledHashes == 1 ? "" : "es") and removed @removedBrokenAssets broken asset row@(removedBrokenAssets == 1 ? "" : "s") (file missing on disk).
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Task Details</h1>
+    <a asp-action="Index" class="btn btn-outline-secondary">Back to list</a>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Topic</dt>
+            <dd class="col-sm-9">@Model.Topic</dd>
+
+            <dt class="col-sm-3">Status</dt>
+            <dd class="col-sm-9">@Model.Status</dd>
+
+            <dt class="col-sm-3">Notes</dt>
+            <dd class="col-sm-9">@(string.IsNullOrWhiteSpace(Model.Notes) ? "-" : Model.Notes)</dd>
+
+            <dt class="col-sm-3">Created</dt>
+            <dd class="col-sm-9">@Model.CreatedAtUtc.ToString("u")</dd>
+
+            <dt class="col-sm-3">Updated</dt>
+            <dd class="col-sm-9">@(Model.UpdatedAtUtc?.ToString("u") ?? "-")</dd>
+
+            <dt class="col-sm-3">Completed</dt>
+            <dd class="col-sm-9">@(Model.CompletedAtUtc?.ToString("u") ?? "-")</dd>
+        </dl>
+    </div>
+</div>
+
+@if (Model.HasActiveJobs)
+{
+    <script>
+        setTimeout(function () { location.reload(); }, 5000);
+    </script>
+}
+
+<partial name="_Pipeline" model="Model" />
+
+<div class="mt-4 d-flex gap-2 align-items-center flex-wrap">
+    <form asp-controller="Tasks" asp-action="GenerateSearchTerms" asp-route-id="@Model.Id" method="post">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-primary">Generate Search Terms</button>
+    </form>
+    <form asp-controller="Tasks" asp-action="GenerateScript" asp-route-id="@Model.Id" method="post">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-outline-primary">Generate Script</button>
+    </form>
+    <form asp-controller="Voiceover" asp-action="GenerateVoiceover" asp-route-id="@Model.Id" method="post" class="d-inline-flex gap-2 align-items-center">
+        @Html.AntiForgeryToken()
+        <div class="form-check mb-0" title="Re-synthesize every segment, even already synthesized ones (use after changing voice config).">
+            <input class="form-check-input" type="checkbox" name="force" value="true" id="forceVoiceover" />
+            <label class="form-check-label small" for="forceVoiceover">Force re-synthesis</label>
+        </div>
+        <button type="submit" class="btn btn-success" @(Model.HasScript ? string.Empty : "disabled") title="@(Model.HasScript ? "Synthesize the latest script into voiceover segments." : "Generate a script first.")">
+            Generate Voiceover
+        </button>
+    </form>
+    <form asp-controller="Video" asp-action="GenerateScenario" asp-route-id="@Model.Id" method="post">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-outline-success"
+                @(Model.VoiceoverSegments.Any(segment => segment.Status == "Synthesized") ? string.Empty : "disabled")
+                title="@(Model.VoiceoverSegments.Any(segment => segment.Status == "Synthesized")
+                    ? "Bind downloaded materials to voiceover segments (LLM, strict JSON)."
+                    : "Generate a voiceover first.")">
+            @(Model.Scenario is null ? "Generate Scenario" : "Regenerate Scenario")
+        </button>
+    </form>
+    <form asp-controller="Video" asp-action="RenderVideo" asp-route-id="@Model.Id" method="post">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-dark"
+                @(Model.HasValidScenario ? string.Empty : "disabled")
+                title="@(Model.HasValidScenario
+                    ? (Model.IsFfmpegAvailable
+                        ? "Plan the ffmpeg command and render the video."
+                        : $"ffmpeg not found ({Model.FfmpegVersion ?? "no version"}). Set Render:FfmpegPath.")
+                    : "A Valid scenario is required before rendering.")">
+            Render Video
+        </button>
+    </form>
+</div>
+
+<div class="mt-2 d-flex gap-2">
+    <form asp-controller="Tasks" asp-action="CleanupOrphanAssets" asp-route-id="@Model.Id" method="post" class="d-inline">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-outline-warning btn-sm"
+                onclick="return confirm('Delete material rows without a downloaded file for this task?');">
+            Cleanup Orphan Assets
+        </button>
+    </form>
+    <form asp-controller="Tasks" asp-action="BackfillHashes" asp-route-id="@Model.Id" method="post" class="d-inline">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-outline-info btn-sm"
+                onclick="return confirm('Compute SHA-256 hashes for assets without one and remove rows whose file is missing?');">
+            Backfill Hashes
+        </button>
+    </form>
+</div>
+
+<div class="card mt-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Jobs</span>
+        <span class="badge bg-secondary">@Model.FetchJobs.Count</span>
+    </div>
+    <div class="card-body">
+        @if (Model.FetchJobs.Count == 0)
+        {
+            <p class="mb-0 text-muted">No background jobs yet.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Kind</th>
+                            <th>Status</th>
+                            <th>Attempts</th>
+                            <th>Created</th>
+                            <th>Finished</th>
+                            <th>Error</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var job in Model.FetchJobs)
+                        {
+                            <tr>
+                                <td>@job.Kind</td>
+                                <td>
+                                    @switch (job.Status)
+                                    {
+                                        case "Succeeded":
+                                            <span class="badge bg-success">Succeeded</span>
+                                            break;
+                                        case "Failed":
+                                            <span class="badge bg-danger">Failed</span>
+                                            break;
+                                        case "Running":
+                                            <span class="badge bg-primary">Running</span>
+                                            break;
+                                        default:
+                                            <span class="badge bg-secondary">Pending</span>
+                                            break;
+                                    }
+                                </td>
+                                <td>@job.Attempts / @job.MaxAttempts</td>
+                                <td>@job.CreatedAtUtc.ToString("u")</td>
+                                <td>@(job.FinishedAtUtc?.ToString("u") ?? "-")</td>
+                                <td class="text-danger small" style="max-width: 24rem; word-break: break-word;">@(job.LastError ?? "-")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card mt-4" id="card-script">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Script Drafts</span>
+        <span class="badge bg-secondary">@Model.ScriptDrafts.Count</span>
+    </div>
+    <div class="card-body">
+        @if (Model.ScriptDrafts.Count == 0)
+        {
+            <p class="mb-0 text-muted">No script generated yet.</p>
+        }
+        else
+        {
+            @foreach (var script in Model.ScriptDrafts.OrderByDescending(x => x.Version))
+            {
+                <div class="mb-3 border-bottom pb-3">
+                    <h2 class="h5 mb-2">@script.Title</h2>
+                    <div class="text-muted small mb-2">Version @script.Version</div>
+                    @if (!string.IsNullOrWhiteSpace(script.SourceSummary))
+                    {
+                        <p class="mb-2"><strong>Source summary:</strong> @script.SourceSummary</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(script.Content))
+                    {
+                        <pre class="mb-0" style="white-space: pre-wrap;">@script.Content</pre>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<partial name="_Voiceover" model="Model" />
+
+<partial name="_Scenario" model="Model" />
+
+<partial name="_Render" model="Model" />
+
+<div class="card mt-4">
+    <div class="card-header">Search Materials</div>
+    <div class="card-body">
+        @if (Model.ProviderMaterialCounts.Count > 0)
+        {
+            <div class="alert alert-info mb-3">
+                <div class="fw-semibold mb-2">Provider material limits</div>
+                <ul class="mb-0 ps-3">
+                    @foreach (var provider in Model.ProviderMaterialCounts)
+                    {
+                        <li>
+                            @provider.ProviderName: @provider.MaterialCount materials
+                            @if (provider.IsSearchBlocked)
+                            {
+                                <span class="badge bg-warning text-dark ms-2">Search blocked after 10</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+        <form asp-controller="Tasks" asp-action="SearchMaterials" asp-route-id="@Model.Id" method="post" id="searchMaterialsForm">
+            @Html.AntiForgeryToken()
+            <div class="row g-2 mb-3">
+                @for (var i = 0; i < Model.Providers.Count; i++)
+                {
+                    var providerCount = Model.ProviderMaterialCounts.FirstOrDefault(x => x.ProviderName == Model.Providers[i].Name);
+                    var isBlocked = providerCount?.IsSearchBlocked == true;
+                    <div class="col-12 col-md-4">
+                        <div class="form-check">
+                            <input class="form-check-input provider-check" type="checkbox" name="selectedProviders" value="@Model.Providers[i].Name" id="provider_@i" checked="@Model.Providers[i].IsSelected" data-provider-name="@Model.Providers[i].Name" data-provider-count="@(providerCount?.MaterialCount ?? 0)" data-provider-blocked="@isBlocked.ToString().ToLowerInvariant()" @(isBlocked ? "disabled" : string.Empty) />
+                            <label class="form-check-label" for="provider_@i">@Model.Providers[i].Name (@Model.Providers[i].SourceName) @if (providerCount is not null) { <span class="text-muted">- @providerCount.MaterialCount saved</span> }</label>
+                        </div>
+                    </div>
+                }
+            </div>
+            <button type="submit" class="btn btn-success" id="searchMaterialsButton">Search Materials</button>
+        </form>
+    </div>
+</div>
+
+<script>
+    (function () {
+        const form = document.getElementById('searchMaterialsForm');
+        const button = document.getElementById('searchMaterialsButton');
+        if (!form || !button) return;
+
+        form.addEventListener('submit', function (event) {
+            const blocked = Array.from(form.querySelectorAll('.provider-check[data-provider-blocked="true"]'));
+            const checkedBlocked = blocked.filter(x => x.checked);
+            if (checkedBlocked.length > 0) {
+                event.preventDefault();
+                const names = checkedBlocked.map(x => `${x.dataset.providerName} (${x.dataset.providerCount} saved)`).join(', ');
+                alert(`Search skipped for providers with more than 10 materials: ${names}`);
+            }
+        });
+    })();
+</script>
+
+<div class="card mt-4" id="card-terms">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Search Queries</span>
+        <form asp-controller="Tasks" asp-action="UpsertSearchQuery" asp-route-id="@Model.Id" method="post" class="d-inline-flex gap-2 align-items-center">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="QueryId" value="" />
+            <select name="QueryType" class="form-select form-select-sm" style="width: 11rem;">
+                <option value="Primary">Primary</option>
+                <option value="Secondary">Secondary</option>
+                <option value="LongTail">LongTail</option>
+            </select>
+            <input name="Text" class="form-control form-control-sm" placeholder="New search query" />
+            <input name="SortOrder" class="form-control form-control-sm" type="number" value="0" style="width: 6rem;" />
+            <button type="submit" class="btn btn-sm btn-primary">Add</button>
+        </form>
+    </div>
+    <div class="card-body">
+        @if (Model.SearchQueries.Count == 0)
+        {
+            <p class="mb-0 text-muted">No search terms generated yet.</p>
+        }
+        else
+        {
+            <div class="list-group list-group-flush">
+                @foreach (var query in Model.SearchQueries)
+                {
+                    <div class="list-group-item">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 col-md-2">
+                                <form asp-action="UpsertSearchQuery" asp-route-id="@Model.Id" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="QueryId" value="@query.QueryId" />
+                                    <input type="hidden" name="Text" value="@query.Text" />
+                                    <input type="hidden" name="SortOrder" value="@query.SortOrder" />
+                                    <input type="hidden" name="QueryType" value="@query.QueryType" />
+                                    <select name="QueryType" class="form-select form-select-sm" onchange="this.form.submit()">
+                                        <option value="Primary" selected="@(query.QueryType == "Primary")">Primary</option>
+                                        <option value="Secondary" selected="@(query.QueryType == "Secondary")">Secondary</option>
+                                        <option value="LongTail" selected="@(query.QueryType == "LongTail")">LongTail</option>
+                                    </select>
+                                </form>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <form asp-action="UpsertSearchQuery" asp-route-id="@Model.Id" method="post" class="d-inline-flex gap-2 w-100">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="QueryId" value="@query.QueryId" />
+                                    <input type="hidden" name="QueryType" value="@query.QueryType" />
+                                    <input type="hidden" name="SortOrder" value="@query.SortOrder" />
+                                    <input name="Text" class="form-control form-control-sm" value="@query.Text" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                                </form>
+                            </div>
+                             <div class="col-6 col-md-1">
+                                 <form asp-action="UpsertSearchQuery" asp-route-id="@Model.Id" method="post" class="d-inline">
+                                     @Html.AntiForgeryToken()
+                                     <input type="hidden" name="QueryId" value="@query.QueryId" />
+                                     <input type="hidden" name="QueryType" value="@query.QueryType" />
+                                     <input type="hidden" name="Text" value="@query.Text" />
+                                     <input name="SortOrder" class="form-control form-control-sm" type="number" value="@query.SortOrder" onchange="this.form.submit()" />
+                                 </form>
+                            </div>
+                            <div class="col-6 col-md-3 text-md-end">
+                                <form asp-action="DeleteSearchQuery" asp-route-id="@Model.Id" asp-route-searchQueryId="@query.QueryId" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Delete this search query?');">Delete</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card mt-4" id="card-materials">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Saved Material Assets</span>
+        <span class="badge bg-secondary">@Model.MaterialAssets.Count</span>
+    </div>
+    <div class="card-body">
+        @if (Model.MaterialAssets.Count == 0)
+        {
+            <p class="mb-0 text-muted">No material assets saved yet.</p>
+        }
+        else
+        {
+            <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4">
+                <p>Count: @Model.MaterialAssets.Count. only first 10 shown.</p>
+                @foreach (var asset in Model.MaterialAssets.Take(count: 10).ToList())
+                {
+                    <div class="col">
+                        <div class="card h-100 shadow-sm">
+                            <div class="ratio ratio-16x9 bg-light border-bottom">
+                                @if (!string.IsNullOrWhiteSpace(asset.SourceUrl))
+                                {
+                                    <img src="@asset.SourceUrl" class="object-fit-cover w-100 h-100" alt="@asset.Title" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <div class="d-flex align-items-center justify-content-center text-muted">No preview available</div>
+                                }
+                            </div>
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between gap-2 mb-2">
+                                    <h2 class="h6 mb-0">@asset.Title</h2>
+                                    <span class="d-inline-flex gap-1 align-items-center">
+                                        @if (asset.Width.HasValue && asset.Height.HasValue)
+                                        {
+                                            <span class="badge bg-dark" title="Original image dimensions">@asset.Width&#215;@asset.Height</span>
+                                        }
+                                        <span class="badge bg-info text-dark">@asset.ReviewStatus</span>
+                                    </span>
+                                </div>
+                                <div class="text-muted small mb-2">@asset.ProviderName @if (!string.IsNullOrWhiteSpace(asset.SourceName)) { <span>• @asset.SourceName</span> }</div>
+                                @if (!string.IsNullOrWhiteSpace(asset.Description))
+                                {
+                                    <p class="small mb-2">@asset.Description</p>
+                                }
+                                <dl class="row small mb-0">
+                                    <dt class="col-4">Author</dt>
+                                    <dd class="col-8">@(string.IsNullOrWhiteSpace(asset.AuthorName) ? "-" : asset.AuthorName)</dd>
+
+                                    <dt class="col-4">License</dt>
+                                    <dd class="col-8">@(string.IsNullOrWhiteSpace(asset.LicenseType) ? "-" : asset.LicenseType)</dd>
+
+                                    <dt class="col-4">Local</dt>
+                                    <dd class="col-8">@(string.IsNullOrWhiteSpace(asset.LocalPath) ? "-" : asset.LocalPath)</dd>
+                                </dl>
+                            </div>
+                            <div class="card-footer bg-transparent">
+                                <div class="d-flex flex-wrap gap-2 mb-2">
+                                    <form asp-action="UpdateMaterialReviewStatus" asp-route-id="@Model.Id" asp-route-materialAssetId="@asset.Id" asp-route-reviewStatus="Approved" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                                    </form>
+                                    <form asp-action="UpdateMaterialReviewStatus" asp-route-id="@Model.Id" asp-route-materialAssetId="@asset.Id" asp-route-reviewStatus="Rejected" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+                                    </form>
+                                    <form asp-action="UpdateMaterialReviewStatus" asp-route-id="@Model.Id" asp-route-materialAssetId="@asset.Id" asp-route-reviewStatus="Favorite" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-sm btn-outline-warning">Favorite</button>
+                                    </form>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(asset.SourceUrl))
+                                {
+                                    <a href="@asset.SourceUrl" target="_blank" rel="noopener noreferrer" class="small">Open source page</a>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(asset.AttributionText))
+                                {
+                                    <div class="small text-muted mt-2">@asset.AttributionText</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card mt-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Diagnostics</span>
+        <span class="d-flex gap-2 align-items-center">
+            @if (Model.IsFfmpegAvailable)
+            {
+                <span class="badge bg-success" title="@Model.FfmpegVersion">ffmpeg OK</span>
+            }
+            else
+            {
+                <span class="badge bg-danger" title="ffmpeg was not found; set Render:FfmpegPath in appsettings.json.">ffmpeg missing</span>
+            }
+            <span class="badge bg-secondary">@Model.Diagnostics.Count</span>
+        </span>
+    </div>
+    <div class="card-body">
+        @if (Model.Diagnostics.Count == 0)
+        {
+            <p class="mb-0 text-muted">No diagnostics collected yet.</p>
+        }
+        else
+        {
+            <div class="list-group list-group-flush">
+                @foreach (var entry in Model.Diagnostics)
+                {
+                    <div class="list-group-item">
+                        <div class="d-flex justify-content-between align-items-start gap-3">
+                            <div>
+                                <div class="fw-semibold">@entry.Category</div>
+                                <div>@entry.Message</div>
+                            </div>
+                            <div class="text-end small text-muted">
+                                <div>@(entry.Level ?? "-")</div>
+                                <div>@(entry.OccurredAtUtc?.ToString("u") ?? "-")</div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>

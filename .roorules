@@ -1,0 +1,130 @@
+# Roo Code Rules — Material Finder Studio
+
+Use this file as the project-specific working rules for Roo Code.
+
+---
+
+## 1. General Working Mode
+- Work in **small slices only**.
+- Always implement **one slice at a time**, using the slice files under `03-slices/`, in numeric order (`slice-00-...` through `slice-19-...`).
+- After each slice:
+  1. compile,
+  2. fix errors,
+  3. summarize what changed,
+  4. wait for the next slice if needed.
+- Do not redesign the whole project unless the slice explicitly requires it.
+- Do not produce giant speculative refactors.
+
+---
+
+## 2. Tech Constraints
+- Target **.NET 8**.
+- Use **ASP.NET Core MVC**.
+- Use **PostgreSQL + EF Core**.
+- Prefer **C# only** for the main app.
+- Do **not** add Python tooling or scripts unless explicitly requested.
+- Use `HttpClientFactory` for external APIs.
+- Use DI for services.
+- Use async/await properly.
+- **Keep everything in one project** (`MaterialFinderStudio`). Do not split into Domain/Application/Infrastructure/Web csproj files — folders inside the single project (see `01-project-map.md`) are enough separation for this size of app.
+
+---
+
+## 3. Code Quality Rules
+- No placeholder code that silently lies.
+- No fake implementations pretending to work.
+- If a provider is not fully implemented, mark it clearly as stub or TODO.
+- Keep methods reasonably short.
+- Prefer explicit DTOs and ViewModels.
+- Use clear names.
+- Keep logs useful.
+- Preserve compileability after every slice.
+
+---
+
+## 4. Architecture Rules
+- Respect folder boundaries inside the single project:
+  - `Controllers/`, `Views/`, `ViewModels/` = UI
+  - `Services/` = orchestration and use cases
+  - `Models/` = entities, enums, DTOs
+  - `Data/` = EF Core DbContext, entity configurations, migrations
+  - `Providers/` = LLM client, material provider integrations, file storage
+- Do not put HTTP/provider logic inside controllers.
+- Do not put EF Core entity configuration inside controllers.
+- Do not put view logic into `Providers/` or `Services/`.
+
+---
+
+## 5. UI Rules
+- Keep UI simple and functional.
+- Prefer server-rendered MVC views.
+- Show task status, script, search terms, provider runs, and materials.
+- Avoid heavy JavaScript unless needed.
+- Use bootstrap or minimal plain HTML styling.
+
+---
+
+## 6. Database Rules
+- Use EF Core migrations.
+- Add entity configurations in separate files when useful.
+- Always include timestamps on main entities.
+- Persist provider/source metadata for traceability.
+- Do not store only raw blobs; store normalized metadata too.
+
+---
+
+## 7. Provider Integration Rules
+- Each provider must implement the shared `IImageMaterialProvider` interface.
+- There are **five** providers in scope: Wikimedia, Openverse, Pexels, Pixabay, Coverr. Don't let a provider quietly go missing from a slice or a folder listing — check it's present in the storage layout, the enabled-providers config, and the slice list.
+- Do not special-case providers inside controllers.
+- Persist provider name, asset ID, query text, and source URL.
+- Download limits must be configurable.
+- Handle partial failures gracefully.
+- If API limits or auth fail, log and continue with other providers.
+
+---
+
+## 8. LLM Rules
+- Centralize prompt creation in dedicated services.
+- Log prompt and response text in DB or file.
+- Ask LLM for structured JSON when practical.
+- Validate JSON output before saving.
+- Do not hardcode assumptions about model output without validation.
+
+---
+
+## 9. File Storage Rules
+- Store all task artifacts under `/storage/tasks/{taskId}/`.
+- Separate `artifacts` and `materials` folders.
+- Never lose the relationship between DB row and local file path.
+- Use deterministic file names.
+
+---
+
+## 10. Testing Rules
+- Use a single test project (`MaterialFinderStudio.Tests`) referencing the main project — no per-folder test projects.
+- At minimum, add tests for:
+  - core service logic where practical
+  - JSON parsing for LLM outputs
+  - provider response mapping logic
+- Avoid overbuilding tests early, but do not leave critical parsing untested.
+
+---
+
+## 11. Output Style for Roo
+When completing a slice, Roo should report:
+1. What was implemented.
+2. Which files changed.
+3. How to run/migrate/test.
+4. Any known limitations or TODOs.
+
+---
+
+## 12. Forbidden Anti-Patterns
+- Do not cram everything into Program.cs.
+- Do not build one huge `TaskService` with every responsibility.
+- Do not call OpenAI directly from controllers.
+- Do not swallow exceptions silently.
+- Do not introduce a front-end SPA.
+- Do not skip persistence and keep everything in memory.
+- Do not reintroduce a multi-project Clean Architecture split (Domain/Application/Infrastructure/Web) — this app stays a single project.

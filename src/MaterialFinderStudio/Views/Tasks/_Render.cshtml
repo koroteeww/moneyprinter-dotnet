@@ -1,0 +1,155 @@
+@model MaterialFinderStudio.ViewModels.Tasks.TaskDetailsVm
+
+@{
+    var latest = Model.LatestRender;
+}
+
+<div class="card mt-4" id="card-render">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Video Render</span>
+        <span class="badge bg-secondary">@Model.VideoRenders.Count attempt(s)</span>
+    </div>
+    <div class="card-body">
+        @if (latest is null)
+        {
+            <p class="mb-0 text-muted">No render attempts yet. Click "Render Video" once a Valid scenario exists.</p>
+        }
+        else
+        {
+            <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-3">
+                <div>
+                    <div class="mb-1">
+                        @switch (latest.Status)
+                        {
+                            case "Succeeded":
+                                <span class="badge bg-success">Succeeded</span>
+                                break;
+                            case "Failed":
+                                <span class="badge bg-danger">Failed</span>
+                                break;
+                            case "Running":
+                                <span class="badge bg-primary">Running</span>
+                                break;
+                            default:
+                                <span class="badge bg-secondary">@latest.Status</span>
+                                break;
+                        }
+                        <span class="text-muted small ms-2">created @latest.CreatedAtUtc.ToString("u")</span>
+                    </div>
+                    <div class="small text-muted">
+                        Duration: @(latest.TotalDurationSeconds?.ToString("F2") ?? "-") s •
+                        Size: @(latest.FileSizeBytes is { } size ? $"{size / 1024.0 / 1024.0:F2} MB" : "-")
+                    </div>
+                    @if (latest.Status == "Failed" && !string.IsNullOrWhiteSpace(latest.ErrorMessage))
+                    {
+                        <div class="text-danger small mt-1 text-break" style="max-width: 48rem; white-space: pre-line;">@latest.ErrorMessage</div>
+                    }
+                </div>
+                <form asp-controller="Video" asp-action="RenderVideo" asp-route-id="@Model.Id" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-outline-dark btn-sm"
+                            @(Model.HasValidScenario ? string.Empty : "disabled")
+                            title="@(Model.HasValidScenario ? "Enqueue a new render job; previous renders are kept as history." : "A Valid scenario is required before rendering.")">
+                        Render again
+                    </button>
+                </form>
+            </div>
+
+            @if (latest.Status == "Succeeded" && !string.IsNullOrWhiteSpace(latest.FileName))
+            {
+                <div class="ratio ratio-16x9 bg-black border rounded mb-3" style="max-width: 48rem;">
+                    <video controls preload="metadata"
+                           src="@Url.Action("File", "Video", new { id = Model.Id, fileName = latest.FileName })"></video>
+                </div>
+                <a class="btn btn-dark btn-sm mb-3"
+                   href="@Url.Action("Download", "Video", new { id = Model.Id, fileName = latest.FileName })">
+                    Download MP4
+                </a>
+            }
+
+            @if (Model.LatestRenderAttribution is { } attribution)
+            {
+                <div class="accordion mb-3" id="attributionAccordion">
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="attributionHeading">
+                            <button class="accordion-button collapsed @(attribution.Warnings.Count > 0 ? "text-danger fw-semibold" : string.Empty)"
+                                    type="button" data-bs-toggle="collapse" data-bs-target="#attributionCollapse"
+                                    aria-expanded="false" aria-controls="attributionCollapse">
+                                Attribution (@(attribution.Blocks.Count) asset(s))
+                                @if (attribution.Warnings.Count > 0)
+                                {
+                                    <span class="badge bg-danger ms-2">@attribution.Warnings.Count incomplete</span>
+                                }
+                            </button>
+                        </h2>
+                        <div id="attributionCollapse" class="accordion-collapse collapse" aria-labelledby="attributionHeading" data-bs-parent="#attributionAccordion">
+                            <div class="accordion-body">
+                                @if (attribution.Warnings.Count > 0)
+                                {
+                                    <div class="alert alert-warning small">
+                                        <div class="fw-semibold mb-1">Assets with incomplete license metadata — fix before publishing:</div>
+                                        <ul class="mb-0 ps-3">
+                                            @foreach (var warning in attribution.Warnings)
+                                            {
+                                                <li>"@warning.Title" — missing: @string.Join(", ", warning.MissingFields)</li>
+                                            }
+                                        </ul>
+                                    </div>
+                                }
+                                <pre class="mb-0 small" style="white-space: pre-wrap;">@string.Join(Environment.NewLine + Environment.NewLine, attribution.Blocks)</pre>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (Model.VideoRenders.Count > 1)
+            {
+                <h2 class="h6">Render history</h2>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Status</th>
+                                <th>Duration</th>
+                                <th>Size</th>
+                                <th>Created</th>
+                                <th>Finished</th>
+                                <th>Error</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var render in Model.VideoRenders)
+                            {
+                                <tr>
+                                    <td>
+                                        @switch (render.Status)
+                                        {
+                                            case "Succeeded":
+                                                <span class="badge bg-success">Succeeded</span>
+                                                break;
+                                            case "Failed":
+                                                <span class="badge bg-danger">Failed</span>
+                                                break;
+                                            case "Running":
+                                                <span class="badge bg-primary">Running</span>
+                                                break;
+                                            default:
+                                                <span class="badge bg-secondary">@render.Status</span>
+                                                break;
+                                        }
+                                    </td>
+                                    <td>@(render.TotalDurationSeconds?.ToString("F2") ?? "-") s</td>
+                                    <td>@(render.FileSizeBytes is { } historySize ? $"{historySize / 1024.0 / 1024.0:F2} MB" : "-")</td>
+                                    <td class="small text-muted">@render.CreatedAtUtc.ToString("u")</td>
+                                    <td class="small text-muted">@(render.FinishedAtUtc?.ToString("u") ?? "-")</td>
+                                    <td class="small text-danger text-break" style="max-width: 24rem; white-space: pre-line;">@(render.ErrorMessage ?? "-")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>

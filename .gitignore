@@ -1,0 +1,57 @@
+# ===== .NET build output =====
+bin/
+obj/
+out/
+*.dll
+*.exe
+*.pdb
+*.cache
+
+# ===== IDE / editor =====
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+
+# ===== Rider / ReSharper =====
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# ===== Test results =====
+TestResults/
+[Ll]ogs/
+coverage/
+*.coverage
+*.coveragexml
+
+# ===== NuGet =====
+*.nupkg
+**/packages/*
+!**/packages/build/
+*.nuget.props
+*.nuget.targets
+
+# ===== Local secrets — never commit =====
+.env
+.env.*
+!.env.example
+
+# ===== Runtime artifacts =====
+storage/
+plans/
+03-slices/
+new/
+new-slices/
+.roo/
+# ===== OS junk =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== Publish output =====
+publish/

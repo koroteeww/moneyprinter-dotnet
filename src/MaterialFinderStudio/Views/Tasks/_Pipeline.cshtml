@@ -1,0 +1,54 @@
+@model MaterialFinderStudio.ViewModels.Tasks.TaskDetailsVm
+@using MaterialFinderStudio.ViewModels.Tasks
+
+@{
+    var steps = Model.GetPipelineSteps();
+}
+
+<div class="card mt-4" id="card-pipeline">
+    <div class="card-header">Pipeline</div>
+    <div class="card-body py-3">
+        <div class="d-flex flex-wrap gap-2 align-items-stretch">
+            @for (var i = 0; i < steps.Count; i++)
+            {
+                var step = steps[i];
+                if (i > 0)
+                {
+                    <div class="d-flex align-items-center text-muted">&rarr;</div>
+                }
+                <a href="#@step.AnchorId" class="text-decoration-none flex-grow-1" style="min-width: 8rem;">
+                    <div class="border rounded p-2 h-100 @(step.State switch
+                        {
+                            PipelineStepState.Done => "border-success bg-success bg-opacity-10",
+                            PipelineStepState.Failed => "border-danger bg-danger bg-opacity-10",
+                            PipelineStepState.InProgress => "border-primary bg-primary bg-opacity-10",
+                            _ => string.Empty
+                        })">
+                        <div class="d-flex justify-content-between align-items-center gap-1">
+                            <span class="fw-semibold small">@step.Name</span>
+                            @switch (step.State)
+                            {
+                                case PipelineStepState.Done:
+                                    <span class="badge bg-success">done</span>
+                                    break;
+                                case PipelineStepState.Failed:
+                                    <span class="badge bg-danger">failed</span>
+                                    break;
+                                case PipelineStepState.InProgress:
+                                    <span class="badge bg-primary">running</span>
+                                    break;
+                                default:
+                                    <span class="badge bg-secondary">not yet</span>
+                                    break;
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(step.Detail))
+                        {
+                            <div class="small text-muted text-truncate" title="@step.Detail">@step.Detail</div>
+                        }
+                    </div>
+                </a>
+            }
+        </div>
+    </div>
+</div>
